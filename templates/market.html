@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Market Prices – FAWP</title>
+  <style>
+    :root {
+      --green: #1a7a4a; --green2: #25a86a; --amber: #e6a817;
+      --red: #c0392b; --dark: #0f1f17; --card: #f5fbf7;
+      --border: #c8e6d4; --text: #1a2e22; --muted: #5a7a65;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: Arial, sans-serif; background: #eaf5ee; color: var(--text); }
+
+    /* ── Loading Screen ── */
+    #loading-screen {
+      position: fixed; inset: 0;
+      background: linear-gradient(135deg, #0f1f17, #1a7a4a);
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      z-index: 9999; transition: opacity 0.5s;
+    }
+    #loading-screen.hide { opacity: 0; pointer-events: none; }
+    .spinner {
+      width: 60px; height: 60px;
+      border: 6px solid rgba(255,255,255,0.2);
+      border-top-color: #25a86a;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      margin-bottom: 20px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    #loading-screen p {
+      color: white; font-size: 1rem; opacity: 0.85;
+      animation: blink 1.2s ease-in-out infinite;
+    }
+    #loading-screen h2 { color: white; margin-bottom: 16px; font-size: 1.3rem; }
+    @keyframes blink { 0%,100%{opacity:.5} 50%{opacity:1} }
+
+    /* ── Header ── */
+    header {
+      background: linear-gradient(135deg, var(--dark), var(--green));
+      color: #fff; padding: 16px 32px;
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+    }
+    header h1 { font-size: 1.1rem; }
+    header p  { font-size: .75rem; opacity: .8; }
+    header nav a { color: rgba(255,255,255,.85); text-decoration: none; margin-left: 18px; font-size: .85rem; }
+    header nav a.active { color: var(--amber); }
+
+    .status-bar {
+      background: var(--dark); color: rgba(255,255,255,.7);
+      font-size: .75rem; padding: 6px 32px;
+      display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+    }
+    .dot { display:inline-block; width:8px; height:8px; border-radius:50%;
+           background:var(--green2); margin-right:6px; animation: pulse 2s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+    #countdown { color: var(--amber); font-weight: 700; }
+
+    .controls {
+      padding: 16px 32px; display: flex; gap: 12px; flex-wrap: wrap; align-items: center;
+      background: #fff; border-bottom: 1px solid var(--border);
+    }
+    .controls label { font-size: .85rem; font-weight: 600; color: var(--muted); }
+    .controls input, .controls select {
+      border: 1.5px solid var(--border); border-radius: 8px;
+      padding: 6px 12px; font-size: .88rem; background: var(--card);
+    }
+    .controls button {
+      background: var(--green); color: #fff; border: none;
+      border-radius: 8px; padding: 7px 16px; font-weight: 700; cursor: pointer;
+    }
+    .controls button:hover { background: var(--green2); }
+    .controls .btn-amber { background: var(--amber); color: var(--dark); }
+
+    main { padding: 24px 32px 60px; }
+    .page-title { font-size: 1.4rem; font-weight: 700; color: var(--green); margin-bottom: 4px; }
+    .page-subtitle { font-size: .85rem; color: var(--muted); margin-bottom: 20px; }
+
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
+    .tab {
+      padding: 5px 14px; border-radius: 20px;
+      border: 1.5px solid var(--border); background: #fff;
+      font-size: .82rem; font-weight: 600; cursor: pointer; color: var(--muted);
+    }
+    .tab.active, .tab:hover { background: var(--green); color: #fff; border-color: var(--green); }
+
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px,1fr)); gap: 16px; }
+
+    .card {
+      background: #fff; border-radius: 12px; border: 1.5px solid var(--border);
+      overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,.05);
+      transition: box-shadow .2s, transform .2s;
+      animation: fadeIn 0.4s ease forwards;
+      opacity: 0;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(16px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    .card:hover { box-shadow: 0 6px 18px rgba(0,0,0,.1); transform: translateY(-2px); }
+
+    .card-header {
+      background: linear-gradient(90deg, var(--green), var(--green2));
+      color: #fff; padding: 10px 14px;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .card-header .c-name { font-weight: 700; }
+    .card-header .c-date { font-size: .72rem; opacity: .85; }
+
+    table { width: 100%; border-collapse: collapse; font-size: .8rem; }
+    thead th {
+      background: #f0f9f3; color: var(--muted); text-align: left;
+      padding: 7px 10px; border-bottom: 1px solid var(--border);
+      font-size: .72rem; text-transform: uppercase; letter-spacing: .04em;
+    }
+    tbody tr { border-bottom: 1px solid #eaf5ee; }
+    tbody tr:last-child { border-bottom: none; }
+    tbody tr:hover { background: #f5fcf7; }
+    tbody td { padding: 7px 10px; }
+
+    .price-modal { color: var(--green); font-weight: 700; }
+    .price-min   { color: var(--muted); }
+    .price-max   { color: var(--red); }
+
+    /* Skeleton loader cards */
+    .skeleton {
+      background: #fff; border-radius: 12px;
+      border: 1.5px solid var(--border);
+      overflow: hidden; height: 180px;
+      animation: shimmer 1.2s infinite linear;
+      background: linear-gradient(90deg, #f0f9f3 25%, #e0f2e9 50%, #f0f9f3 75%);
+      background-size: 200% 100%;
+    }
+    @keyframes shimmer {
+      0%   { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+
+    #toast {
+      position:fixed; bottom:20px; right:20px;
+      background:var(--green); color:#fff;
+      padding:10px 18px; border-radius:10px; font-size:.85rem; font-weight:600;
+      box-shadow:0 4px 14px rgba(0,0,0,.2);
+      transform:translateY(80px); opacity:0; transition:transform .3s,opacity .3s; z-index:999;
+    }
+    #toast.show { transform:translateY(0); opacity:1; }
+
+    @media(max-width:640px){
+      header,main,.controls,.status-bar { padding-left:14px; padding-right:14px; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- Loading Screen (shows instantly on page open) -->
+<div id="loading-screen">
+  <h2>🌾 FAWP Market Prices</h2>
+  <div class="spinner"></div>
+  <p>Fetching live prices from Agmarknet...</p>
+</div>
+
+<div id="toast">✅ Prices updated!</div>
+
+<header>
+  <div>
+    <h1>🌾 Digital Farmer Assistance & Welfare Platform</h1>
+    <p>Ministry of Agriculture · Agmarknet Live Data</p>
+  </div>
+  <nav>
+    <a href="javascript:history.back()">⬅ Back</a>
+    <a href="/" class="active">Market Prices</a>
+  </nav>
+</header>
+
+<div class="status-bar">
+  <span><span class="dot"></span>Live · Agmarknet / data.gov.in · Updated: <strong id="last-updated">Loading...</strong></span>
+  <span>Auto-refresh in <span id="countdown">300</span>s &nbsp;|&nbsp; ₹ per Quintal (100 kg)</span>
+</div>
+
+<div class="controls">
+  <label>🔍</label>
+  <input type="text" id="search-input" placeholder="Search commodity…" oninput="filterCards()">
+  <label>📍 State:</label>
+  <select id="state-filter" onchange="filterCards()">
+    <option value="">All States</option>
+    <option>Telangana</option>
+    <option>Andhra Pradesh</option>
+    <option>Maharashtra</option>
+    <option>Karnataka</option>
+    <option>Tamil Nadu</option>
+    <option>Uttar Pradesh</option>
+    <option>Punjab</option>
+    <option>Haryana</option>
+    <option>Rajasthan</option>
+    <option>Madhya Pradesh</option>
+    <option>Gujarat</option>
+    <option>West Bengal</option>
+  </select>
+  <button class="btn-amber" onclick="fetchPrices()">🔄 Refresh Now</button>
+</div>
+
+<main>
+  <div class="page-title">📊 Today's Market Prices</div>
+  <div class="page-subtitle" id="record-count">Loading live prices...</div>
+
+  <div class="tabs">
+    <div class="tab active" onclick="setCategory('all',this)">All</div>
+    <div class="tab" onclick="setCategory('grains',this)">🌾 Grains</div>
+    <div class="tab" onclick="setCategory('vegetables',this)">🥦 Vegetables</div>
+    <div class="tab" onclick="setCategory('oilseeds',this)">🫒 Oilseeds</div>
+    <div class="tab" onclick="setCategory('spices',this)">🌶️ Spices</div>
+    <div class="tab" onclick="setCategory('fruits',this)">🍋 Fruits</div>
+    <div class="tab" onclick="setCategory('pulses',this)">🫘 Pulses</div>
+  </div>
+
+  <!-- Skeleton cards shown while loading -->
+  <div id="market-grid" class="grid">
+    <div class="skeleton"></div>
+    <div class="skeleton"></div>
+    <div class="skeleton"></div>
+    <div class="skeleton"></div>
+    <div class="skeleton"></div>
+    <div class="skeleton"></div>
+  </div>
+</main>
+
+<script>
+const CATEGORIES = {
+  grains:     ["rice","wheat","maize","bajra","jowar","sugarcane"],
+  vegetables: ["tomato","onion","potato","brinjal","cabbage"],
+  oilseeds:   ["groundnut","soyabean","sunflower","cotton"],
+  spices:     ["turmeric","chilli","coriander"],
+  fruits:     ["mango","banana","papaya"],
+  pulses:     ["moong","arhar (tur)","gram"],
+};
+const EMOJI_MAP = {
+  rice:"🌾",wheat:"🌾",maize:"🌽",bajra:"🌾",jowar:"🌾",
+  tomato:"🍅",onion:"🧅",potato:"🥔",brinjal:"🍆",cabbage:"🥦",
+  groundnut:"🥜",soyabean:"🫘",sunflower:"🌻",cotton:"🌿",
+  turmeric:"🟡",chilli:"🌶️",coriander:"🌿",
+  mango:"🥭",banana:"🍌",papaya:"🍈",
+  moong:"🫘","arhar (tur)":"🫘",gram:"🫘",sugarcane:"🎋",
+};
+
+let currentCategory = "all";
+let countdown = 300;
+
+function setCategory(cat, el) {
+  currentCategory = cat;
+  document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+  el.classList.add("active");
+  filterCards();
+}
+
+function filterCards() {
+  const q     = document.getElementById("search-input").value.toLowerCase();
+  const state = document.getElementById("state-filter").value.toLowerCase();
+  document.querySelectorAll(".card[data-commodity]").forEach(card => {
+    const name     = card.dataset.commodity;
+    const catMatch = currentCategory === "all" || (CATEGORIES[currentCategory]||[]).includes(name);
+    const qMatch   = !q || name.includes(q);
+    let stateMatch = true;
+    if (state) {
+      stateMatch = Array.from(card.querySelectorAll("tbody tr"))
+        .some(r => r.querySelectorAll("td")[1]?.textContent.toLowerCase().includes(state));
+    }
+    card.style.display = (catMatch && qMatch && stateMatch) ? "" : "none";
+  });
+}
+
+function buildCard(commodity, records, index) {
+  const cat   = Object.keys(CATEGORIES).find(k => CATEGORIES[k].includes(commodity.toLowerCase())) || "other";
+  const date  = records.length ? records[0].arrival_date : "Today";
+  const emoji = EMOJI_MAP[commodity.toLowerCase()] || "📦";
+  const rows  = records.map(r => `
+    <tr>
+      <td>${r.market}</td><td>${r.state}</td>
+      <td class="price-min">${r.min_price}</td>
+      <td class="price-max">${r.max_price}</td>
+      <td class="price-modal">${r.modal_price}</td>
+    </tr>`).join("");
+  return `
+    <div class="card" data-commodity="${commodity.toLowerCase()}" data-category="${cat}"
+         style="animation-delay:${index * 0.05}s">
+      <div class="card-header">
+        <span class="c-name">${emoji} ${commodity}</span>
+        <span class="c-date">${date}</span>
+      </div>
+      <div class="card-body">
+        <table>
+          <thead><tr><th>Market</th><th>State</th><th>Min ₹</th><th>Max ₹</th><th>Modal ₹</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>
+    </div>`;
+}
+
+async function fetchPrices() {
+  try {
+    const res  = await fetch("/api/prices");
+    const json = await res.json();
+    if (!json.success) return;
+
+    const grouped = {};
+    json.data.forEach(r => {
+      if (!grouped[r.commodity]) grouped[r.commodity] = [];
+      grouped[r.commodity].push(r);
+    });
+
+    document.getElementById("market-grid").innerHTML =
+      Object.entries(grouped)
+        .map(([c, recs], i) => buildCard(c, recs, i))
+        .join("") ||
+      `<div style="grid-column:1/-1;text-align:center;padding:60px;color:var(--muted)">
+         ⚠️ No data returned. Check your API key.
+       </div>`;
+
+    document.getElementById("last-updated").textContent = json.last_updated;
+    document.getElementById("record-count").textContent =
+      `${json.count} records across ${Object.keys(grouped).length} commodities — updated ${json.last_updated}`;
+
+    filterCards();
+
+    // Hide loading screen
+    document.getElementById("loading-screen").classList.add("hide");
+    setTimeout(() => document.getElementById("loading-screen").style.display = "none", 500);
+
+    // Show toast
+    const t = document.getElementById("toast");
+    t.classList.add("show");
+    setTimeout(() => t.classList.remove("show"), 3000);
+
+  } catch(e) {
+    console.error(e);
+    document.getElementById("loading-screen").classList.add("hide");
+    document.getElementById("market-grid").innerHTML =
+      `<div style="grid-column:1/-1;text-align:center;padding:60px;color:var(--muted)">
+         ⚠️ Could not connect to server. Make sure Flask is running.
+       </div>`;
+  }
+  countdown = 300;
+}
+
+// Auto-refresh countdown
+setInterval(() => {
+  countdown--;
+  document.getElementById("countdown").textContent = countdown;
+  if (countdown <= 0) fetchPrices();
+}, 1000);
+
+// Fetch immediately when page opens
+fetchPrices();
+</script>
+</body>
+</html>

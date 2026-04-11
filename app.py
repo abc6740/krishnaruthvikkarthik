@@ -1,37 +1,140 @@
-from flask import Flask, render_template, request
+from flask import Flask, render_template, jsonify, request
+from flask_cors import CORS
 import requests
 import os
-from dotenv import load_dotenv
+from datetime import datetime, date
+import logging
 
-load_dotenv()
+# ── Config ──────────────────────────────────────────
+API_KEY = os.environ.get("DATAGOV_API_KEY", "579b464db66ec23bdd000001793d59d0209e4b9464b2333684eefac7")
+
+AGMARKNET_URL = "https://api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070"
+
+COMMODITIES = [
+    "Rice", "Wheat", "Maize", "Bajra", "Jowar",
+    "Tomato", "Onion", "Potato", "Brinjal", "Cabbage",
+    "Groundnut", "Soyabean", "Sunflower", "Cotton",
+    "Turmeric", "Chilli", "Coriander",
+    "Mango", "Banana", "Papaya",
+    "Moong", "Arhar (Tur)", "Gram", "Sugarcane",
+]
+
+AUTO_REFRESH_SECONDS = 300
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("fawp")
 
 app = Flask(__name__)
+CORS(app)
 
-API_KEY = os.getenv("API_KEY")
+# ── Category & emoji helpers ─────────────────────────
+CATEGORY_MAP = {
+    "grains":     ["Rice","Wheat","Maize","Bajra","Jowar","Sugarcane"],
+    "vegetables": ["Tomato","Onion","Potato","Brinjal","Cabbage"],
+    "oilseeds":   ["Groundnut","Soyabean","Sunflower","Cotton"],
+    "spices":     ["Turmeric","Chilli","Coriander"],
+    "fruits":     ["Mango","Banana","Papaya"],
+    "pulses":     ["Moong","Arhar (Tur)","Gram"],
+}
+EMOJI_MAP = {
+    "Rice":"🌾","Wheat":"🌾","Maize":"🌽","Bajra":"🌾","Jowar":"🌾",
+    "Tomato":"🍅","Onion":"🧅","Potato":"🥔","Brinjal":"🍆","Cabbage":"🥦",
+    "Groundnut":"🥜","Soyabean":"🫘","Sunflower":"🌻","Cotton":"🌿",
+    "Turmeric":"🟡","Chilli":"🌶️","Coriander":"🌿",
+    "Mango":"🥭","Banana":"🍌","Papaya":"🍈",
+    "Moong":"🫘","Arhar (Tur)":"🫘","Gram":"🫘","Sugarcane":"🎋",
+}
 
-@app.route('/')
-def home():
-    return render_template('index.html')
+@app.template_global()
+def commodity_category(name):
+    for cat, items in CATEGORY_MAP.items():
+        if name in items:
+            return cat
+    return "other"
 
-@app.route('/submit', methods=['POST'])
-def submit():
-    crop = request.form['crop']
+@app.template_global()
+def commodity_emoji(name):
+    return EMOJI_MAP.get(name, "📦")
 
-    # Example API (replace with your real API)
-    url = f"https://api.example.com/price?crop={crop}"
 
-    headers = {
-        "Authorization": f"Bearer {API_KEY}"
+# ── Fetch from Agmarknet ─────────────────────────────
+def fetch_commodity_prices(commodity, limit=5):
+    params = {
+        "api-key": API_KEY,
+        "format": "json",
+        "limit": limit,
+        "filters[commodity]": commodity,
     }
+    try:
+        resp = requests.get(AGMARKNET_URL, params=params, timeout=10)
+        resp.raise_for_status()
+        records = resp.json().get("records", [])
+        return [{
+            "commodity":    r.get("commodity", commodity),
+            "variety":      r.get("variety", "-"),
+            "state":        r.get("state", "-"),
+            "district":     r.get("district", "-"),
+            "market":       r.get("market", "-"),
+            "min_price":    r.get("min_price", "N/A"),
+            "max_price":    r.get("max_price", "N/A"),
+            "modal_price":  r.get("modal_price", "N/A"),
+            "arrival_date": r.get("arrival_date", date.today().strftime("%d/%m/%Y")),
+        } for r in records]
+    except requests.RequestException as e:
+        logger.error(f"API error for {commodity}: {e}")
+        return []
 
-    response = requests.get(url, headers=headers)
+def fetch_all_prices():
+    results = {}
+    for commodity in COMMODITIES:
+        records = fetch_commodity_prices(commodity)
+        if records:
+            results[commodity] = records
+    return results
 
-    data = response.json()
 
-    # Assume API returns a "price" field
-    price = data.get("price", "N/A")
+# ── Routes ───────────────────────────────────────────
+@app.route("/")
+def index():
+    prices = fetch_all_prices()
+    last_updated = datetime.now().strftime("%d %b %Y, %I:%M %p")
+    return render_template("market.html",
+        prices=prices,
+        last_updated=last_updated,
+        refresh_seconds=AUTO_REFRESH_SECONDS)
 
-    return f"Crop: {crop} | Price: {price}"
 
-if __name__ == '__main__':
-    app.run(debug=True, port=5001)
+@app.route("/api/prices")
+def api_prices():
+    commodity_filter = request.args.get("commodity")
+    state_filter = request.args.get("state", "").strip()
+
+    if commodity_filter:
+        records = fetch_commodity_prices(commodity_filter)
+    else:
+        raw = fetch_all_prices()
+        records = [r for rows in raw.values() for r in rows]
+
+    if state_filter:
+        records = [r for r in records if state_filter.lower() in r["state"].lower()]
+
+    return jsonify({
+        "success": True,
+        "last_updated": datetime.now().strftime("%d %b %Y, %I:%M %p"),
+        "count": len(records),
+        "data": records,
+    })
+
+
+@app.route("/api/commodities")
+def api_commodities():
+    return jsonify({"commodities": COMMODITIES})
+
+
+@app.route("/health")
+def health():
+    return jsonify({"status": "ok"})
+
+
+if __name__ == "__main__":
+    app.run(debug=True, host="0.0.0.0", port=5001)
